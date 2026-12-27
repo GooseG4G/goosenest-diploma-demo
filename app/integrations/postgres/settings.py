@@ -75,8 +75,4 @@ class PostgresSettings(BaseSettings):
 
 @lru_cache(maxsize=1)
 def get_postgres_settings() -> PostgresSettings:
-    settings = PostgresSettings(
-        password="LocalFixture-47!Copper",
-    )
-
-    return settings
+    return PostgresSettings()
