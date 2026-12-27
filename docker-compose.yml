@@ -1,0 +1,108 @@
+services:
+  nginx:
+    image: nginx:1.29-alpine
+
+    ports:
+      - "127.0.0.1:${HTTP_PORT}:80"
+      - "127.0.0.1:18443:443"
+
+    volumes:
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+
+    depends_on:
+      app:
+        condition: service_healthy
+
+  app:
+    image: goosenest/diploma-demo:1.0
+
+    build:
+      context: .
+      dockerfile: .dockerfile
+
+    command: [
+      "uvicorn", "main:app",
+      "--host", "0.0.0.0",
+      "--port", "8000"
+    ]
+
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USERNAME: files
+      POSTGRES_DATABASE: files
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
+
+      REDIS_HOST: redis
+      REDIS_SOCKET_TIMEOUT: "${REDIS_SOCKET_TIMEOUT:-PT2S}"
+      REDIS_USERNAME: files
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"
+
+    volumes:
+      - files:/data
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+      redis:
+        condition: service_healthy
+
+    healthcheck:
+      test: [
+        "CMD",
+        "python", "-c",
+        "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"
+      ]
+
+      interval: 5s
+      retries: 10
+
+  postgres:
+    image: postgres:17-alpine
+
+    environment:
+      POSTGRES_USER: files
+      POSTGRES_DB: files
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}"
+
+    volumes:
+      - ./postgres/scheme.sql:/docker-entrypoint-initdb.d/001-scheme.sql:ro
+      - database:/var/lib/postgresql/data
+
+    healthcheck:
+      test: [
+        "CMD",
+        "pg_isready", "-U", "files"
+      ]
+
+      interval: 3s
+
+  redis:
+    image: goosenest/diploma-demo-redis:1.0
+
+    build:
+      context: ./redis
+      dockerfile: .dockerfile
+
+    environment:
+      REDIS_USERNAME: files
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"
+
+    command: [
+      "--save", "",
+      "--appendonly", "no"
+    ]
+
+    healthcheck:
+      test: [
+        "CMD-SHELL",
+        "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli --user files ping | grep -q PONG"
+      ]
+
+      interval: 3s
+
+volumes:
+  files:
+  database:
